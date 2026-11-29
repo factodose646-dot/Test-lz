@@ -743,17 +743,36 @@ function synthMedkitLoop(sr) {
  * @returns {Map<string, T[]>}
  */
 export function buildProceduralSfxBank(createBuffer, sampleRate = 44100) {
+  const { bank, tasks } = createProceduralSfxBankTasks(createBuffer, sampleRate);
+  for (let i = 0; i < tasks.length; i += 1) tasks[i]();
+  return bank;
+}
+
+/**
+ * Same bank as buildProceduralSfxBank, but returns the per-sound render tasks un-run so a
+ * worker (or an idle scheduler) can render them one at a time. Tasks must run in order.
+ * @template T
+ * @param {(channels: number, length: number, sampleRate: number) => T} createBuffer
+ * @param {number} [sampleRate]
+ * @returns {{ bank: Map<string, T[]>, tasks: Array<() => string> }}
+ */
+export function createProceduralSfxBankTasks(createBuffer, sampleRate = 44100) {
   const sr = Math.max(22050, sampleRate || 44100);
   const rng = createRng(0x1a572026);
   /** @type {Map<string, T[]>} */
   const bank = new Map();
+  /** @type {Array<() => string>} */
+  const tasks = [];
 
   const register = (id, count, builder) => {
-    const variants = [];
-    for (let i = 0; i < count; i += 1) {
-      variants.push(toMonoAudioBuffer(createBuffer, sr, builder(i)));
-    }
-    bank.set(id, variants);
+    tasks.push(() => {
+      const variants = [];
+      for (let i = 0; i < count; i += 1) {
+        variants.push(toMonoAudioBuffer(createBuffer, sr, builder(i)));
+      }
+      bank.set(id, variants);
+      return id;
+    });
   };
 
   // 1. Weapons (4 variants per gun, 3 per handling SFX)
@@ -1163,5 +1182,5 @@ export function buildProceduralSfxBank(createBuffer, sampleRate = 44100) {
   register('player_jump', 2, () => synthFootstep(sr, rng, 'dirt'));
   register('player_crouch', 2, () => synthFootstep(sr, rng, 'grass'));
 
-  return bank;
+  return { bank, tasks };
 }

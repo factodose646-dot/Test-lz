@@ -2736,7 +2736,7 @@ body {
   touch-action: none;
   opacity: 1;
   transform: scale(1);
-  transition: opacity 280ms ease-out, transform 280ms ease-out;
+  transition: opacity 160ms ease-out, transform 160ms ease-out;
 }
 
 .loading-screen.is-visible {

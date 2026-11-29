@@ -19,7 +19,7 @@ export const MAPS = {
     subtitle: 'Desert · Lake · Forest',
     badgeText: '10 Players',
     shortBadge: '10P',
-    previewImage: 'assets/aistudio/file_0000000096a08207bce5419c39b970e3_4a8e65b5.png',
+    previewImage: 'ui/map-tri-zone.webp',
     type: 'procedural',
     dimensionsLabel: '200 x 200',
     totalPlayers: 10,

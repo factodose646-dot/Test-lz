@@ -525,6 +525,10 @@ export class MusicManager {
     /** @type {Map<string, AudioBuffer>} */
     this.overrideBuffers = new Map();
     this._prewarmTimer = 0;
+    /** True when tracks are rendered by the synth worker instead of on this thread. */
+    this.externalSynth = false;
+    /** @type {string | null} */
+    this._pendingTrackId = null;
 
     /** @type {Array<{ slotGain: GainNode, combatGain: GainNode, baseSrc: AudioBufferSourceNode | null, combatSrc: AudioBufferSourceNode | null, fadeStopTime: number }>} */
     this.slots = [];
@@ -610,7 +614,9 @@ export class MusicManager {
     // Render only the starting track now. Rendering all 7 procedural tracks here froze the
     // main thread for seconds on phones at the first tap; the rest are rendered lazily
     // (on demand in setTrack) and pre-warmed one at a time while the lobby is idle.
-    this._ensureTrack(this.currentTrackId || 'menu');
+    if (!this.externalSynth) {
+      this._ensureTrack(this.currentTrackId || 'menu');
+    }
 
     // Dual reusable cross-fade track buses (zero per-frame GainNode allocations)
     for (let i = 0; i < 2; i += 1) {
@@ -635,6 +641,54 @@ export class MusicManager {
     const initialTrack = this.currentTrackId || 'menu';
     this.currentTrackId = null;
     this.setTrack(initialTrack, true);
+    if (!this.externalSynth) {
+      this._schedulePrewarm();
+    }
+  }
+
+  /**
+   * Switches between worker-rendered and synchronous track rendering.
+   * @param {boolean} enabled
+   */
+  setExternalSynth(enabled) {
+    this.externalSynth = Boolean(enabled);
+  }
+
+  /**
+   * Receives a track rendered by the synth worker. If that track was requested before it was
+   * ready, playback starts now.
+   * @param {string} id
+   * @param {AudioBuffer | null} baseBuffer
+   * @param {AudioBuffer | null} combatBuffer
+   */
+  setRenderedTrack(id, baseBuffer, combatBuffer) {
+    if (this.disposed || !baseBuffer || this.tracks.has(id)) return;
+    const override = this.overrideBuffers.get(`music_${id}`);
+    const combatOverride = this.overrideBuffers.get('music_combat_layer');
+    this.tracks.set(id, {
+      baseBuffer: override || baseBuffer,
+      combatBuffer: combatBuffer ? combatOverride || combatBuffer : null,
+    });
+    if (this.initialized && this._pendingTrackId === id) {
+      this._pendingTrackId = null;
+      this.currentTrackId = null;
+      this.setTrack(id, true);
+    }
+  }
+
+  /**
+   * Worker failed: render anything still missing the old way.
+   */
+  fallbackToSyncSynth() {
+    if (!this.externalSynth) return;
+    this.externalSynth = false;
+    if (!this.initialized || this.disposed) return;
+    const pending = this._pendingTrackId || this.currentTrackId;
+    this._pendingTrackId = null;
+    if (pending) {
+      this.currentTrackId = null;
+      this.setTrack(pending, true);
+    }
     this._schedulePrewarm();
   }
 
@@ -646,6 +700,7 @@ export class MusicManager {
   _ensureTrack(id) {
     const cached = this.tracks.get(id);
     if (cached) return cached;
+    if (this.externalSynth) return null; // worker delivers tracks via setRenderedTrack()
     const def = SEQUENCER_TRACKS[id];
     if (!def || !this.ctx || this.disposed) return null;
     const ctx = this.ctx;
@@ -768,8 +823,13 @@ export class MusicManager {
 
     if (!this.initialized || !this.ctx || this.slots.length < 2) return;
 
-    const entry = this._ensureTrack(trackId);
-    if (!entry) return;
+    const entry = this.tracks.get(trackId) || this._ensureTrack(trackId);
+    if (!entry) {
+      // Worker has not delivered this track yet; start it as soon as it arrives.
+      if (this.externalSynth) this._pendingTrackId = trackId;
+      return;
+    }
+    this._pendingTrackId = null;
 
     const now = this.ctx.currentTime;
     const prevIdx = this._activeSlotIndex;

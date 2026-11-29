@@ -81,7 +81,7 @@ export function createLoadingScreen(parentEl) {
   const barFillEl = /** @type {HTMLElement} */ (root.querySelector('.js-loading-bar-fill'));
 
   const createdAtMs = performance.now();
-  const minDisplayMs = reducedMotion ? 180 : 900;
+  const minDisplayMs = reducedMotion ? 120 : 350;
 
   let visible = true;
   let disposed = false;
@@ -120,7 +120,7 @@ export function createLoadingScreen(parentEl) {
       visible = false;
       root.classList.remove('is-visible');
       root.remove();
-    }, reducedMotion ? 80 : 320);
+    }, reducedMotion ? 60 : 200);
   };
 
   applyVisualProgress(0);
@@ -184,7 +184,7 @@ export function createLoadingScreen(parentEl) {
         const totalElapsed = performance.now() - createdAtMs;
         if (totalElapsed >= minDisplayMs) {
           holdElapsedMs += clampedDt * 1000;
-          if (holdElapsedMs >= (reducedMotion ? 20 : 150)) {
+          if (holdElapsedMs >= (reducedMotion ? 20 : 40)) {
             beginFadeOut();
           }
         }

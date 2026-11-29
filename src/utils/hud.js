@@ -2286,11 +2286,12 @@ export function createHud(
       syncCrosshairVisibility();
     },
 
-    setFps(fps) {
+    setFps(fps, extra = '') {
       const rounded = Math.round(fps);
-      if (rounded !== lastFps) {
-        lastFps = rounded;
-        fpsEl.textContent = `FPS ${rounded}`;
+      const text = extra ? `FPS ${rounded} · ${extra}` : `FPS ${rounded}`;
+      if (text !== lastFps) {
+        lastFps = text;
+        fpsEl.textContent = text;
       }
     },
 

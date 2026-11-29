@@ -21,6 +21,7 @@ import { createHud } from './utils/hud.js';
 import { createMinimap } from './utils/minimap.js';
 import { gameEvents, GAME_EVENTS } from './core/EventBus.js';
 import { AudioManager } from './audio/AudioManager.js';
+import { audioSynthBridge } from './audio/SynthBridge.js';
 
 /**
  * Last Zone — Phase 8 Entry Point
@@ -65,6 +66,9 @@ function init() {
 
   loadingScreen.setProgress(0.32, 'Initializing renderer');
 
+  // Start rendering music / SFX / ambience on a worker thread right away so it is ready
+  // (and never blocks the UI) by the time the first tap unlocks audio.
+  audioSynthBridge.start();
   const audioManager = new AudioManager(gameEvents);
   audioManager.applySettings(settingsManager.get());
   audioManager.setMenuMode(true);
@@ -912,20 +916,24 @@ function init() {
           isFinalSubstep
         );
 
-        const dropState = pc.dropState;
-        const camTarget = world.getCameraTarget();
-        world.updateCameraVisibility(cameraController.camera);
-        sceneManager.updateTarget(camTarget, matchElapsedTime, {
-          isGrounded: dropState === 'grounded',
-          yaw: cameraController.getCameraYaw(),
-          cameraPosition: cameraController.camera.position,
-          cameraFar: cameraController.camera.far,
-        });
-        world.syncSceneFog(
-          sceneManager.scene.fog.near,
-          sceneManager.scene.fog.far,
-          sceneManager.horizonColor
-        );
+        // Culling / sky / fog only matter for the frame that gets rendered, so run them
+        // once on the final substep instead of on every catch-up substep.
+        if (isFinalSubstep) {
+          const dropState = pc.dropState;
+          const camTarget = world.getCameraTarget();
+          world.updateCameraVisibility(cameraController.camera);
+          sceneManager.updateTarget(camTarget, matchElapsedTime, {
+            isGrounded: dropState === 'grounded',
+            yaw: cameraController.getCameraYaw(),
+            cameraPosition: cameraController.camera.position,
+            cameraFar: cameraController.camera.far,
+          });
+          world.syncSceneFog(
+            sceneManager.scene.fog.near,
+            sceneManager.scene.fog.far,
+            sceneManager.horizonColor
+          );
+        }
       } else {
         const camTarget = world.getCameraTarget();
         const pcPaused = world.playerController;
@@ -1006,7 +1014,7 @@ function init() {
       );
 
       minimapFrameCounter += 1;
-      if (activeGraphics !== 'low' || (minimapFrameCounter & 1) === 0) {
+      if ((minimapFrameCounter & 1) === 0) {
         minimap.update(minimapState);
       }
     },
@@ -1020,7 +1028,8 @@ function init() {
       }
     },
     onFps(fps) {
-      hud.setFps(fps);
+      const stats = rendererCtx.getRenderStats();
+      hud.setFps(fps, `${rendererCtx.renderer.info.render.calls} dc · ${Math.round(stats.triangles / 1000)}k tri · ${settingsManager.get().graphics}`);
       if (
         !mainMenu?.isVisible() &&
         sceneManager &&

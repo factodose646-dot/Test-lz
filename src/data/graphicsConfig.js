@@ -192,26 +192,37 @@ export function getGraphicsConfig(level) {
 }
 
 /**
- * Auto-detects a sensible default graphics preset based on device GPU/memory/pointer traits.
+ * Detects touch/mobile devices without needing hints from the renderer.
+ * @returns {boolean}
+ */
+export function detectMobileDevice() {
+  if (typeof navigator === 'undefined') return false;
+  const coarse =
+    typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches;
+  return Boolean(coarse || /Android|iPhone|iPad|iPod/i.test(navigator.userAgent));
+}
+
+/**
+ * Auto-detects a sensible default graphics preset. Phones now default to Low/Medium
+ * (previously a phone with no hints fell through to the desktop path and got High).
  * @param {{ isSoftwareGl?: boolean, isMobileDevice?: boolean }} [hints]
  * @returns {'low' | 'medium' | 'high'}
  */
-export function detectDefaultGraphicsPreset({ isSoftwareGl = false, isMobileDevice = false } = {}) {
+export function detectDefaultGraphicsPreset({ isSoftwareGl = false, isMobileDevice } = {}) {
   if (isSoftwareGl) return 'low';
+  const mobile = isMobileDevice ?? detectMobileDevice();
 
   if (typeof navigator !== 'undefined') {
     const cores = navigator.hardwareConcurrency || 4;
     const mem = /** @type {Navigator & { deviceMemory?: number }} */ (navigator).deviceMemory || 4;
-    if (mem <= 2 || cores <= 2) {
-      return 'low';
+    if (mem <= 2 || cores <= 2) return 'low';
+    if (mobile) {
+      // Only strong phones get Medium; everything else starts on Low for stable FPS.
+      return mem >= 6 && cores >= 8 ? 'medium' : 'low';
     }
-    if (isMobileDevice) {
-      return mem >= 6 && cores >= 6 ? 'medium' : 'medium';
-    }
-    if (cores >= 4 && mem >= 4) {
-      return 'high';
-    }
+    if (cores >= 4 && mem >= 4) return 'high';
+    return 'medium';
   }
 
-  return isMobileDevice ? 'medium' : 'high';
+  return mobile ? 'low' : 'high';
 }

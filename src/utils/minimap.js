@@ -120,7 +120,28 @@ function buildStaticMapCanvas(mapConfig = null, targetCanvas = null) {
  */
 export function createMinimap(parentEl) {
   const initialMap = getMapById(DEFAULT_MAP_ID);
-  let { offscreen: staticCanvas, tf } = buildStaticMapCanvas(initialMap);
+  // The static terrain bitmap costs ~10k terrain-height samples, so it is built lazily on the
+  // first setMap()/update() (match start) instead of while the lobby is booting.
+  let staticCanvas = document.createElement('canvas');
+  staticCanvas.width = MAP_RES;
+  staticCanvas.height = MAP_RES;
+  let staticBuilt = false;
+  const initSizeX = initialMap.sizeX || 200;
+  const initSizeZ = initialMap.sizeZ || initSizeX;
+  let tf = {
+    scale: MAP_RES / initSizeX,
+    toX: (wx) => ((wx + initSizeX * 0.5) / initSizeX) * MAP_RES,
+    toY: (wz) => ((wz + initSizeZ * 0.5) / initSizeZ) * MAP_RES,
+  };
+  const rebuildStatic = (map) => {
+    const next = buildStaticMapCanvas(map, staticCanvas);
+    staticCanvas = next.offscreen;
+    tf = next.tf;
+    scale = tf.scale;
+    toX = tf.toX;
+    toY = tf.toY;
+    staticBuilt = true;
+  };
 
   const canvas = document.createElement('canvas');
   canvas.className = 'minimap-canvas';
@@ -150,12 +171,7 @@ export function createMinimap(parentEl) {
      */
     setMap(mapConfig) {
       const activeMap = mapConfig || getMapById(DEFAULT_MAP_ID);
-      const next = buildStaticMapCanvas(activeMap, staticCanvas);
-      staticCanvas = next.offscreen;
-      tf = next.tf;
-      scale = tf.scale;
-      toX = tf.toX;
-      toY = tf.toY;
+      rebuildStatic(activeMap);
       canvas.setAttribute('aria-label', `${activeMap.name} minimap`);
     },
 
@@ -168,6 +184,7 @@ export function createMinimap(parentEl) {
      */
     update({ plane, player, bots, zone = null }) {
       if (!ctx) return;
+      if (!staticBuilt) rebuildStatic(initialMap);
 
       // Base arena bitmap
       ctx.drawImage(staticCanvas, 0, 0);

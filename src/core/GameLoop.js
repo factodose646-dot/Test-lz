@@ -122,12 +122,12 @@ export class GameLoop {
       this.fpsElapsed = 0;
     }
 
-    // Fixed-timestep simulation step(s) capped to 3 substeps to avoid spiral-of-death
+    // Fixed-timestep simulation step(s) capped to 2 substeps to avoid spiral-of-death
     this.accumulator += rawDelta;
     let subSteps = 0;
-    while (this.accumulator >= this.fixedStep && subSteps < 3) {
+    while (this.accumulator >= this.fixedStep && subSteps < 2) {
       const isFinalSubstep =
-        subSteps === 2 || this.accumulator - this.fixedStep < this.fixedStep;
+        subSteps === 1 || this.accumulator - this.fixedStep < this.fixedStep;
       this.onUpdate(this.fixedStep, isFinalSubstep);
       this.accumulator -= this.fixedStep;
       subSteps += 1;

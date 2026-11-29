@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { getGraphicsConfig } from '../data/graphicsConfig.js';
+import { detectMobileDevice, getGraphicsConfig } from '../data/graphicsConfig.js';
 import { configureTextureFactory, setTextureAnisotropy } from '../utils/TextureFactory.js';
 import { disposeSharedKtx2Loader, registerModelLoaderRenderer } from './ModelLoader.js';
 
@@ -32,11 +32,17 @@ export function detectSoftwareWebGL() {
  */
 export function createRenderer(container, onResize, { antialias = true } = {}) {
   const isSoftwareGl = detectSoftwareWebGL();
-  const useAntialias = Boolean(antialias && !isSoftwareGl);
+  const isLowEndMobile =
+    typeof navigator !== 'undefined' &&
+    detectMobileDevice() &&
+    ((navigator.deviceMemory || 4) < 6 || (navigator.hardwareConcurrency || 4) < 8);
+  const useAntialias = Boolean(antialias && !isSoftwareGl && !isLowEndMobile);
 
+  // alpha:false avoids per-frame canvas/page alpha blending in the WebView compositor.
   const renderer = new THREE.WebGLRenderer({
     antialias: useAntialias,
-    alpha: true,
+    alpha: false,
+    stencil: false,
     powerPreference: 'high-performance',
   });
 
@@ -66,6 +72,10 @@ export function createRenderer(container, onResize, { antialias = true } = {}) {
   let adaptiveScale = 1;
   let lowFpsStreak = 0;
   let highFpsStreak = 0;
+  let adaptiveCeiling = 1;
+  let sampleIndex = 0;
+  let lastUpStep = -999;
+  let lastDownStep = -999;
 
   const getEffectivePixelRatio = () =>
     isSoftwareGl
@@ -142,6 +152,7 @@ export function createRenderer(container, onResize, { antialias = true } = {}) {
       const prevMaxRatio = maxPixelRatio;
       const prevAdaptiveScale = adaptiveScale;
       adaptiveScale = 1;
+      adaptiveCeiling = 1;
       lowFpsStreak = 0;
       highFpsStreak = 0;
       maxPixelRatio = isMobileDevice
@@ -191,27 +202,46 @@ export function createRenderer(container, onResize, { antialias = true } = {}) {
      */
     adaptResolution(fps) {
       if (isSoftwareGl || !Number.isFinite(fps) || fps <= 0) return;
+      sampleIndex += 1;
 
+      // Drop quickly (each step reallocates the drawing buffer, so use larger steps).
       if (fps < 40) {
         lowFpsStreak += 1;
         highFpsStreak = 0;
         if (lowFpsStreak >= 2 && adaptiveScale > ADAPT_MIN_SCALE) {
           lowFpsStreak = 0;
-          adaptiveScale = Math.max(ADAPT_MIN_SCALE, +(adaptiveScale - 0.1).toFixed(2));
+          // If we just tried a higher scale and it failed, never go back above the lower value.
+          if (sampleIndex - lastUpStep < 12) {
+            adaptiveCeiling = Math.max(ADAPT_MIN_SCALE, adaptiveScale - 0.15);
+          }
+          adaptiveScale = Math.max(ADAPT_MIN_SCALE, +(adaptiveScale - 0.15).toFixed(2));
+          lastDownStep = sampleIndex;
           syncSize();
         }
-      } else if (fps >= 56) {
+      } else if (fps >= 57) {
         highFpsStreak += 1;
         lowFpsStreak = 0;
-        if (highFpsStreak >= 8 && adaptiveScale < 1) {
+        // Only restore after a long healthy streak, and never above the proven ceiling.
+        if (
+          highFpsStreak >= 20 &&
+          adaptiveScale < adaptiveCeiling &&
+          sampleIndex - lastDownStep > 30
+        ) {
           highFpsStreak = 0;
-          adaptiveScale = Math.min(1, +(adaptiveScale + 0.05).toFixed(2));
+          adaptiveScale = Math.min(adaptiveCeiling, +(adaptiveScale + 0.15).toFixed(2));
+          lastUpStep = sampleIndex;
           syncSize();
         }
       } else {
         lowFpsStreak = 0;
         highFpsStreak = 0;
       }
+    },
+
+    /** Last frame draw-call / triangle counts for the on-screen perf readout. */
+    getRenderStats() {
+      const r = renderer.info.render;
+      return { calls: r.calls, triangles: r.triangles };
     },
 
     /**

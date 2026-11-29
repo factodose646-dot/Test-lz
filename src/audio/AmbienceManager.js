@@ -19,7 +19,7 @@ function createRng(seed) {
 /**
  * Renders seamless pink/brown wind noise loop for the AmbienceManager.
  */
-function buildWindBuffer(createBuffer, sampleRate) {
+export function buildWindBuffer(createBuffer, sampleRate) {
   const dur = 4.5;
   const len = Math.floor(dur * sampleRate);
   const buf = createBuffer(2, len, sampleRate);
@@ -61,7 +61,7 @@ function buildWindBuffer(createBuffer, sampleRate) {
 /**
  * Renders seamless surging ocean surf noise loop (low-frequency swell + soft foam wash).
  */
-function buildOceanBuffer(createBuffer, sampleRate) {
+export function buildOceanBuffer(createBuffer, sampleRate) {
   const dur = 6.0;
   const len = Math.floor(dur * sampleRate);
   const buf = createBuffer(2, len, sampleRate);
@@ -103,7 +103,7 @@ function buildOceanBuffer(createBuffer, sampleRate) {
 /**
  * Renders light night crickets stridulation loop (gentle rhythmic high-frequency chirps).
  */
-function buildCricketsBuffer(createBuffer, sampleRate) {
+export function buildCricketsBuffer(createBuffer, sampleRate) {
   const dur = 3.2;
   const len = Math.floor(dur * sampleRate);
   const buf = createBuffer(2, len, sampleRate);
@@ -141,7 +141,7 @@ function buildCricketsBuffer(createBuffer, sampleRate) {
 /**
  * Renders 4 distinct short daytime bird chirp syllables (FM whistle motifs).
  */
-function buildBirdChirpVariants(createBuffer, sampleRate) {
+export function buildBirdChirpVariants(createBuffer, sampleRate) {
   const specs = [
     { dur: 0.42, syllables: [[0.0, 0.12, 2350, 3150], [0.18, 0.15, 2500, 3450]] },
     { dur: 0.5, syllables: [[0.0, 0.1, 2900, 2250], [0.14, 0.11, 2400, 3200], [0.29, 0.12, 2700, 3550]] },
@@ -196,6 +196,7 @@ export class AmbienceManager {
 
     this.initialized = false;
     this.disposed = false;
+    this.externalSynth = false;
 
     /** @type {BiquadFilterNode | null} */
     this.masterFilter = null;
@@ -255,10 +256,23 @@ export class AmbienceManager {
     this.outputBus = ambienceBus;
     const now = ctx.currentTime;
 
-    this.windBuffer = this.overrideBuffers.get('amb_wind') || buildWindBuffer((c, l, sr) => ctx.createBuffer(c, l, sr), ctx.sampleRate);
-    this.oceanBuffer = this.overrideBuffers.get('amb_ocean') || buildOceanBuffer((c, l, sr) => ctx.createBuffer(c, l, sr), ctx.sampleRate);
-    this.cricketsBuffer = this.overrideBuffers.get('amb_crickets') || buildCricketsBuffer((c, l, sr) => ctx.createBuffer(c, l, sr), ctx.sampleRate);
-    this.birdBuffers = buildBirdChirpVariants((c, l, sr) => ctx.createBuffer(c, l, sr), ctx.sampleRate);
+    const syncBuild = !this.externalSynth;
+    const mk = (c, l, sr) => ctx.createBuffer(c, l, sr);
+    this.windBuffer =
+      this.overrideBuffers.get('amb_wind') ||
+      this.windBuffer ||
+      (syncBuild ? buildWindBuffer(mk, ctx.sampleRate) : null);
+    this.oceanBuffer =
+      this.overrideBuffers.get('amb_ocean') ||
+      this.oceanBuffer ||
+      (syncBuild ? buildOceanBuffer(mk, ctx.sampleRate) : null);
+    this.cricketsBuffer =
+      this.overrideBuffers.get('amb_crickets') ||
+      this.cricketsBuffer ||
+      (syncBuild ? buildCricketsBuffer(mk, ctx.sampleRate) : null);
+    if (this.birdBuffers.length === 0 && syncBuild) {
+      this.birdBuffers = buildBirdChirpVariants(mk, ctx.sampleRate);
+    }
     const birdOverride = this.overrideBuffers.get('amb_bird');
     if (birdOverride) {
       this.birdBuffers = [birdOverride];
@@ -281,11 +295,13 @@ export class AmbienceManager {
     this.windFilter.connect(this.windGain);
     this.windGain.connect(this.masterFilter);
 
-    this.windSrc = ctx.createBufferSource();
-    this.windSrc.buffer = this.windBuffer;
-    this.windSrc.loop = true;
-    this.windSrc.connect(this.windFilter);
-    this.windSrc.start(now);
+    if (this.windBuffer) {
+      this.windSrc = ctx.createBufferSource();
+      this.windSrc.buffer = this.windBuffer;
+      this.windSrc.loop = true;
+      this.windSrc.connect(this.windFilter);
+      this.windSrc.start(now);
+    }
 
     // 2. Ocean loop
     this.oceanFilter = ctx.createBiquadFilter();
@@ -297,11 +313,13 @@ export class AmbienceManager {
     this.oceanFilter.connect(this.oceanGain);
     this.oceanGain.connect(this.masterFilter);
 
-    this.oceanSrc = ctx.createBufferSource();
-    this.oceanSrc.buffer = this.oceanBuffer;
-    this.oceanSrc.loop = true;
-    this.oceanSrc.connect(this.oceanFilter);
-    this.oceanSrc.start(now);
+    if (this.oceanBuffer) {
+      this.oceanSrc = ctx.createBufferSource();
+      this.oceanSrc.buffer = this.oceanBuffer;
+      this.oceanSrc.loop = true;
+      this.oceanSrc.connect(this.oceanFilter);
+      this.oceanSrc.start(now);
+    }
 
     // 3. Crickets loop
     this.cricketsFilter = ctx.createBiquadFilter();
@@ -313,11 +331,13 @@ export class AmbienceManager {
     this.cricketsFilter.connect(this.cricketsGain);
     this.cricketsGain.connect(this.masterFilter);
 
-    this.cricketsSrc = ctx.createBufferSource();
-    this.cricketsSrc.buffer = this.cricketsBuffer;
-    this.cricketsSrc.loop = true;
-    this.cricketsSrc.connect(this.cricketsFilter);
-    this.cricketsSrc.start(now);
+    if (this.cricketsBuffer) {
+      this.cricketsSrc = ctx.createBufferSource();
+      this.cricketsSrc.buffer = this.cricketsBuffer;
+      this.cricketsSrc.loop = true;
+      this.cricketsSrc.connect(this.cricketsFilter);
+      this.cricketsSrc.start(now);
+    }
 
     // 4. Reusable bird chirp bus
     this.birdGain = ctx.createGain();
@@ -333,6 +353,39 @@ export class AmbienceManager {
     }
 
     this.initialized = true;
+  }
+
+  /** @param {boolean} enabled True when the synth worker renders the loops. */
+  setExternalSynth(enabled) {
+    this.externalSynth = Boolean(enabled);
+  }
+
+  /**
+   * Receives an ambience buffer rendered by the synth worker.
+   * @param {'wind' | 'ocean' | 'crickets' | 'birds'} name
+   * @param {AudioBuffer | AudioBuffer[] | null} buffer
+   */
+  setRenderedBuffer(name, buffer) {
+    if (this.disposed || !buffer) return;
+    if (name === 'birds') {
+      if (!this.overrideBuffers.has('amb_bird')) {
+        this.birdBuffers = Array.isArray(buffer) ? buffer : [buffer];
+      }
+      return;
+    }
+    const bufKey = `${name}Buffer`;
+    if (this.overrideBuffers.has(`amb_${name}`) || this[bufKey]) return;
+    this[bufKey] = buffer;
+    if (!this.initialized || !this.ctx) return; // init() will pick it up
+
+    const filter = this[`${name}Filter`];
+    if (!filter || this[`${name}Src`]) return;
+    const src = this.ctx.createBufferSource();
+    src.buffer = buffer;
+    src.loop = true;
+    src.connect(filter);
+    src.start(this.ctx.currentTime);
+    this[`${name}Src`] = src;
   }
 
   /**

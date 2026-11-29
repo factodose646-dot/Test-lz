@@ -8,6 +8,7 @@ import {
 } from './SfxSynth.js';
 import { MusicManager } from './MusicManager.js';
 import { AmbienceManager } from './AmbienceManager.js';
+import { audioSynthBridge, wireToAudioBuffer } from './SynthBridge.js';
 
 const MAX_3D_POOL = 12;
 const MAX_2D_POOL = 16;
@@ -137,6 +138,9 @@ export class AudioManager {
     this._heartbeatTimer = 0;
     this._currentLowPassFreq = 22000;
     this._hybridLoaded = false;
+    this._useSynthWorker = false;
+    /** @type {(() => void) | null} */
+    this._unsubSynth = null;
 
     // Pre-allocated scratch vectors for zero-GC AudioListener sync
     this._listenerPos = new THREE.Vector3();
@@ -482,11 +486,15 @@ export class AudioManager {
       }
     }
 
-    // Pre-render all procedural SFX into AudioBuffers synchronously
-    this.buffers = buildProceduralSfxBank(
-      (ch, len, sr) => ctx.createBuffer(ch, len, sr),
-      ctx.sampleRate
-    );
+    // Procedural SFX / music / ambience are rendered by a Web Worker (started at boot) so the
+    // UI thread never freezes on the first tap. Falls back to synchronous rendering if the
+    // worker is unavailable.
+    this._useSynthWorker = audioSynthBridge.isActive();
+    this.musicManager.setExternalSynth(this._useSynthWorker);
+    this.ambienceManager.setExternalSynth(this._useSynthWorker);
+    this.buffers = this._useSynthWorker
+      ? new Map()
+      : buildProceduralSfxBank((ch, len, sr) => ctx.createBuffer(ch, len, sr), ctx.sampleRate);
 
     // Pre-allocate 12 reusable 3D spatial voice chains (no per-frame node allocations)
     this.voicePool3D = [];
@@ -579,11 +587,82 @@ export class AudioManager {
     this._applyQualitySettings();
     this._resumeIfAllowed();
 
-    if (this._enableHybridProbe && !this._hybridLoaded) {
+    if (this._useSynthWorker) {
+      this._unsubSynth = audioSynthBridge.subscribe(
+        (msg) => this._handleSynthMessage(msg),
+        () => this._handleSynthFailure()
+      );
+    } else if (this._enableHybridProbe && !this._hybridLoaded) {
       this._hybridLoaded = true;
       this._loadHybridAudioOverrides();
     }
     return true;
+  }
+
+  /**
+   * Converts a worker-rendered sound into AudioBuffers and hands it to the right system.
+   * @param {any} msg
+   */
+  _handleSynthMessage(msg) {
+    const ctx = this.ctx;
+    if (this.disposed || !ctx || !this._useSynthWorker) return;
+    switch (msg.kind) {
+      case 'sfx': {
+        if (this.buffers.has(msg.id)) break;
+        const list = [];
+        for (let i = 0; i < msg.variants.length; i += 1) {
+          const buf = wireToAudioBuffer(ctx, msg.variants[i]);
+          if (buf) list.push(buf);
+        }
+        if (list.length > 0) this.buffers.set(msg.id, list);
+        break;
+      }
+      case 'track':
+        this.musicManager.setRenderedTrack(
+          msg.id,
+          wireToAudioBuffer(ctx, msg.base),
+          wireToAudioBuffer(ctx, msg.combat)
+        );
+        break;
+      case 'amb':
+        if (msg.name === 'birds') {
+          this.ambienceManager.setRenderedBuffer(
+            'birds',
+            msg.bufs.map((b) => wireToAudioBuffer(ctx, b)).filter(Boolean)
+          );
+        } else {
+          this.ambienceManager.setRenderedBuffer(msg.name, wireToAudioBuffer(ctx, msg.buf));
+        }
+        break;
+      case 'sfx-done':
+        if (this._enableHybridProbe && !this._hybridLoaded) {
+          this._hybridLoaded = true;
+          this._loadHybridAudioOverrides();
+        }
+        break;
+      default:
+        break;
+    }
+  }
+
+  /** Worker died mid-way: render whatever is missing the old synchronous way. */
+  _handleSynthFailure() {
+    const ctx = this.ctx;
+    if (this.disposed || !ctx || !this._useSynthWorker) return;
+    this._useSynthWorker = false;
+    const fallback = buildProceduralSfxBank(
+      (ch, len, sr) => ctx.createBuffer(ch, len, sr),
+      ctx.sampleRate
+    );
+    for (const [id, list] of fallback) {
+      if (!this.buffers.has(id)) this.buffers.set(id, list);
+    }
+    this.musicManager.fallbackToSyncSynth();
+    this.ambienceManager.setExternalSynth(false);
+    if (this._enableHybridProbe && !this._hybridLoaded) {
+      this._hybridLoaded = true;
+      this._loadHybridAudioOverrides();
+    }
   }
 
   /**
@@ -1416,6 +1495,8 @@ export class AudioManager {
       }
     }
     this.ctx = null;
+    this._unsubSynth?.();
+    this._unsubSynth = null;
     this.buffers.clear();
     this.voicePool3D = [];
     this.voicePool2D = [];
