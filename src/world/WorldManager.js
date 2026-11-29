@@ -492,12 +492,6 @@ export function createWorldManager(
       }
     },
 
-    respawnBotsDebug() {
-      botManager.respawnBotsForDebug();
-      matchWonReported = false;
-      recomputeAliveCount();
-    },
-
     getMatchState() {
       return matchState.state;
     },

@@ -135,6 +135,11 @@ export class Player {
 
     // Flash Speed ability state (5s boost +40%, 30s cooldown)
     this.sprintActive = false;
+    this.fpCam = false;
+    this.crosshairKick = 0;
+    this.crosshairSpread = 0;
+    this.crosshairOnEnemy = false;
+    this._xhEnemyTimer = 0;
     this.flashSpeedActive = false;
     this.flashSpeedTimer = 0;
     this.flashSpeedCooldown = 0;
@@ -317,6 +322,12 @@ export class Player {
         life: 0,
         damage: 22,
         weaponName: 'Pistol',
+        startX: 0,
+        startZ: 0,
+        falloffStart: 0,
+        falloffEnd: 1,
+        minDmgMult: 1,
+        speed: 0,
       });
     }
 
@@ -1398,7 +1409,7 @@ export class Player {
 
     const tPlayer = (px - ox) * dx + (py - oy) * dy + (pz - oz) * dz;
     const tMin = Math.max(0.4, tPlayer + 0.6);
-    const effRange = clamp(maxRange, 18, 85);
+    const effRange = clamp(maxRange, 18, 190);
     let bestT = tMin + effRange;
 
     if (this.findCrosshairTarget) {
@@ -1489,8 +1500,17 @@ export class Player {
     const shotOriginY = this._muzzlePos.y;
     const shotOriginZ = this._muzzlePos.z;
 
+    // Scoped long-range profile (Assault / Sniper): farther, faster, tighter, with damage falloff
+    const scopeId = this.getActiveScopeId();
+    const useScopedProfile = Boolean(scopeId && def.scopedRange);
+    const rangeMul = scopeId === '2x' ? 0.72 : 1;
+    const shotRange = useScopedProfile ? Math.max(def.range, def.scopedRange * rangeMul) : def.range;
+    const shotSpeed = useScopedProfile ? def.scopedBulletSpeed || def.bulletSpeed : def.bulletSpeed;
+    const spreadMul = useScopedProfile ? def.scopedSpreadMult ?? 0.5 : 1;
+    this.crosshairKick = Math.min(1, (this.crosshairKick || 0) + (useScopedProfile ? 0.15 : 0.3));
+
     let baseShotYaw = this.aimYaw;
-    if (this._resolveCrosshairAimTarget(def.range, this._aimTargetOut)) {
+    if (this._resolveCrosshairAimTarget(shotRange, this._aimTargetOut)) {
       const aimDx = this._aimTargetOut.x - shotOriginX;
       const aimDz = this._aimTargetOut.z - shotOriginZ;
       const camFwdX = Math.sin(this.cameraAimYaw);
@@ -1519,7 +1539,7 @@ export class Player {
       }
       if (!bullet) break;
 
-      const spreadOffset = (Math.random() - 0.5) * def.spread;
+      const spreadOffset = (Math.random() - 0.5) * def.spread * spreadMul;
       const shotYaw = baseShotYaw + spreadOffset;
       const dirX = Math.sin(shotYaw);
       const dirZ = Math.cos(shotYaw);
@@ -1529,11 +1549,17 @@ export class Player {
       bullet.y = shotOriginY;
       bullet.z = shotOriginZ;
       bullet.yaw = shotYaw;
-      bullet.vx = dirX * def.bulletSpeed;
-      bullet.vz = dirZ * def.bulletSpeed;
-      bullet.life = def.range / def.bulletSpeed;
+      bullet.vx = dirX * shotSpeed;
+      bullet.vz = dirZ * shotSpeed;
+      bullet.speed = shotSpeed;
+      bullet.life = shotRange / shotSpeed;
       bullet.damage = def.damage;
       bullet.weaponName = def.name;
+      bullet.startX = shotOriginX;
+      bullet.startZ = shotOriginZ;
+      bullet.falloffStart = def.range;
+      bullet.falloffEnd = shotRange;
+      bullet.minDmgMult = useScopedProfile ? def.scopedMinDamageMult ?? 1 : 1;
 
       if (def.tracer && p === 0) {
         this._spawnSniperTracer(
@@ -1541,7 +1567,7 @@ export class Player {
           shotOriginY,
           shotOriginZ,
           shotYaw,
-          def.range
+          shotRange
         );
       }
     }
@@ -1633,13 +1659,24 @@ export class Player {
         continue;
       }
 
-      const stepDt = dt * 0.5;
+      // Fast long-range bullets are swept in <=0.45m steps so they never tunnel through bots or trees
+      const travel = (b.speed || 50) * dt;
+      const subSteps = clamp(Math.ceil(travel / 0.45), 2, 12);
+      const stepDt = dt / subSteps;
       let hit = false;
       let hitActor = false;
-      for (let s = 0; s < 2; s += 1) {
+      for (let s = 0; s < subSteps; s += 1) {
         b.x += b.vx * stepDt;
         b.z += b.vz * stepDt;
-        if (this.onBulletActorHit && this.onBulletActorHit(b.x, b.z, b.damage, b.weaponName)) {
+        let dmg = b.damage;
+        if (b.minDmgMult < 1) {
+          const flown = Math.hypot(b.x - b.startX, b.z - b.startZ);
+          if (flown > b.falloffStart) {
+            const ft = clamp((flown - b.falloffStart) / Math.max(1, b.falloffEnd - b.falloffStart), 0, 1);
+            dmg = b.damage * (1 - (1 - b.minDmgMult) * ft);
+          }
+        }
+        if (this.onBulletActorHit && this.onBulletActorHit(b.x, b.z, dmg, b.weaponName)) {
           hit = true;
           hitActor = true;
           break;
@@ -1994,6 +2031,50 @@ export class Player {
     ) {
       this.sprintActive = false;
     }
+    // Free Fire style dynamic crosshair: opens while moving/firing, tightens when standing still
+    this.crosshairKick = Math.max(0, (this.crosshairKick || 0) - dt * 3.2);
+    const xhMove = clamp(Math.hypot(this.velX, this.velZ) / Math.max(0.1, this.maxSpeed), 0, 1.5);
+    const xhTarget = clamp(xhMove * 0.5 + (this.sprintActive ? 0.15 : 0) + this.crosshairKick, 0, 1);
+    this.crosshairSpread = damp(this.crosshairSpread || 0, xhTarget, xhTarget > this.crosshairSpread ? 22 : 9, dt);
+
+    // Crosshair turns red when an enemy is under it (checked ~12x per second)
+    this._xhEnemyTimer -= dt;
+    if (this._xhEnemyTimer <= 0) {
+      this._xhEnemyTimer = 0.08;
+      let onEnemy = false;
+      const xhDef = this.getActiveWeaponDef();
+      if (
+        xhDef &&
+        this.findCrosshairTarget &&
+        this.cameraAimActive &&
+        this.hasAimRay &&
+        this.dropState === 'grounded' &&
+        !this.isDead
+      ) {
+        const xhRange = this.getActiveScopeId() && xhDef.scopedRange ? xhDef.scopedRange : xhDef.range;
+        const ox = this.aimRayOrigin.x;
+        const oy = this.aimRayOrigin.y;
+        const oz = this.aimRayOrigin.z;
+        const dx = this.aimRayDir.x;
+        const dy = this.aimRayDir.y;
+        const dz = this.aimRayDir.z;
+        const tPlayer =
+          (this.mesh.position.x - ox) * dx + (this.mesh.position.y + 1.25 - oy) * dy + (this.mesh.position.z - oz) * dz;
+        const tMin = Math.max(0.4, tPlayer + 0.6);
+        const tMax = tMin + xhRange;
+        if (this.findCrosshairTarget(this.aimRayOrigin, this.aimRayDir, tMin, tMax, this._aimBotHitOut)) {
+          const tBot =
+            (this._aimBotHitOut.x - ox) * dx + (this._aimBotHitOut.y - oy) * dy + (this._aimBotHitOut.z - oz) * dz;
+          onEnemy = tBot >= tMin && tBot <= tMax;
+          if (onEnemy && this.collision) {
+            const frac = this.collision.getSegmentBuildingHitT(ox + dx * tMin, oz + dz * tMin, ox + dx * tBot, oz + dz * tBot, 0.14);
+            if (frac < 0.999) onEnemy = false;
+          }
+        }
+      }
+      this.crosshairOnEnemy = onEnemy;
+    }
+
     const activeMaxSpeed = this.flashSpeedActive
       ? this.maxSpeed * FLASH_SPEED_MULTIPLIER
       : this.sprintActive
@@ -2104,7 +2185,7 @@ export class Player {
         this.turnSpeed * 1.35,
         dt
       );
-    } else if (this.isScoped) {
+    } else if (this.isScoped || this.fpCam) {
       this.aimYaw = manualAimYaw;
       this.mesh.rotation.y = dampAngle(this.mesh.rotation.y, this.aimYaw, this.turnSpeed * 1.6, dt);
     } else if (wantsFire) {
@@ -2263,6 +2344,8 @@ export class Player {
     out.slot1Reserve = slot1 ? this.ammoReserve[WEAPONS[slot1.id].ammoType] || 0 : 0;
 
     out.sprintActive = this.sprintActive;
+    out.crosshairSpread = this.crosshairSpread;
+    out.crosshairOnEnemy = this.crosshairOnEnemy;
     out.flashSpeedActive = this.flashSpeedActive;
     out.flashSpeedRemaining = this.flashSpeedActive ? this.flashSpeedTimer : 0;
     out.flashSpeedCooldown = this.flashSpeedCooldown;

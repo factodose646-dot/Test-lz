@@ -4,6 +4,8 @@ import { clamp } from '../utils/math.js';
 const STORAGE_KEY = 'last_zone_settings_v1';
 const MIN_LOOK_SENSITIVITY = 0.3;
 const MAX_LOOK_SENSITIVITY = 2.5;
+const MIN_SCOPE_SENSITIVITY = 0.3;
+const MAX_SCOPE_SENSITIVITY = 2.0;
 
 function createDefaultSettings() {
   const autoPreset = detectDefaultGraphicsPreset();
@@ -14,6 +16,9 @@ function createDefaultSettings() {
     difficulty: 'normal',
     graphics: autoPreset,
     lookSensitivity: 1.0,
+    scope2xSensitivity: 1.0,
+    scope4xSensitivity: 1.0,
+    firstPerson: false,
     invertY: false,
     autoReCenter: false,
     masterVolume: 0.85,
@@ -72,6 +77,14 @@ export class SettingsManager {
           MIN_LOOK_SENSITIVITY,
           MAX_LOOK_SENSITIVITY
         );
+      }
+      for (const k of ['scope2xSensitivity', 'scope4xSensitivity']) {
+        if (typeof parsed[k] === 'number' && Number.isFinite(parsed[k])) {
+          this.state[k] = clamp(parsed[k], MIN_SCOPE_SENSITIVITY, MAX_SCOPE_SENSITIVITY);
+        }
+      }
+      if (typeof parsed.firstPerson === 'boolean') {
+        this.state.firstPerson = parsed.firstPerson;
       }
       if (typeof parsed.invertY === 'boolean') {
         this.state.invertY = parsed.invertY;
@@ -188,6 +201,17 @@ export class SettingsManager {
           MAX_LOOK_SENSITIVITY
         );
       }
+    } else if (key === 'scope2xSensitivity' || key === 'scope4xSensitivity') {
+      const numeric = typeof value === 'number' ? value : Number(value);
+      if (Number.isFinite(numeric)) {
+        this.state[key] = clamp(
+          Math.round(numeric * 100) / 100,
+          MIN_SCOPE_SENSITIVITY,
+          MAX_SCOPE_SENSITIVITY
+        );
+      }
+    } else if (key === 'firstPerson') {
+      this.state.firstPerson = Boolean(value);
     } else if (key === 'invertY') {
       this.state.invertY = Boolean(value);
     } else if (key === 'autoReCenter') {

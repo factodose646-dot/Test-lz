@@ -895,7 +895,10 @@ export function createBotDropManager({
       aiContext.actors = actors;
       aiContext.zone = zone;
       aiContext.difficultyId = settings?.difficulty || 'normal';
-      const botCullSq = graphicsCfg.botCullDist * graphicsCfg.botCullDist;
+      // While the player is scoped in, far bots must stay visible so long-range shots make sense
+      const scopeCullBoost = actors[0] && actors[0].isScoped ? (actors[0].getActiveScopeId?.() === '4x' ? 2.1 : 1.6) : 1;
+      const botCullDistEff = Math.max(graphicsCfg.botCullDist, graphicsCfg.botCullDist * scopeCullBoost);
+      const botCullSq = botCullDistEff * botCullDistEff;
       const botAirCullSq = graphicsCfg.botAirCullDist * graphicsCfg.botAirCullDist;
       const nearLodDistSq = graphicsCfg.characterNearLodDist * graphicsCfg.characterNearLodDist;
       const midLodDistSq = graphicsCfg.characterMidLodDist * graphicsCfg.characterMidLodDist;

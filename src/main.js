@@ -290,6 +290,10 @@ function init() {
         cameraController.applyLookDelta(dx, dy);
       }
     },
+    onToggleView() {
+      settingsManager.set('firstPerson', !settingsManager.get().firstPerson);
+      gameEvents.emit(GAME_EVENTS.UI_TAP);
+    },
     onToggleSprint() {
       if (!isPaused && world?.playerController) {
         world.playerController.toggleSprint();
@@ -298,9 +302,6 @@ function init() {
     },
     onFireLookState(active) {
       cameraController.setLookDragging('fire', Boolean(active && canUseFreeLook()));
-    },
-    onRespawnBots() {
-      world?.respawnBotsDebug();
     },
     onPlayAgain() {
       const replayMapId = world?.mapConfig?.id || profileManager.getSelectedMap().id;
@@ -820,6 +821,8 @@ function init() {
       if (world.playerController.toggleScope() || world.playerController.getCompatibleOwnedScopes().length > 0) {
         gameEvents.emit(GAME_EVENTS.UI_TAP);
       }
+    } else if (event.code === 'KeyT') {
+      settingsManager.set('firstPerson', !settingsManager.get().firstPerson);
     } else if (event.code === 'KeyB') {
       if (world.playerController.cycleScope()) {
         gameEvents.emit(GAME_EVENTS.UI_TAP);
@@ -898,6 +901,7 @@ function init() {
             cameraController.update(dt, camTarget, isMoving);
             cameraController.getAimRay(_aimRayOrigin, _aimRayDir);
             pc.setCameraAim(true, cameraController.getCameraYaw(), _aimRayOrigin, _aimRayDir);
+            pc.fpCam = cameraController.firstPerson && pc.dropState === 'grounded';
             const hideBody = cameraController.shouldHidePlayerBody();
             world.syncPlayerCameraView(
               cameraController.camera,

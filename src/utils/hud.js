@@ -93,6 +93,8 @@ const MEDKIT_SVG = `
   </svg>
 `;
 
+const BULLET_SVG = `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><g transform="rotate(45 12 12)"><path d="M12 1.5c2.2 2.1 3.4 4.8 3.4 7.7V17H8.6V9.2c0-2.9 1.2-5.6 3.4-7.7z"/><rect x="8.6" y="18.4" width="6.8" height="3.2" rx="0.9"/></g></svg>`;
+const RUN_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="15.6" cy="4.4" r="1.9" fill="currentColor" stroke="none"/><path d="M13.5 8 L11.5 14"/><path d="M13.2 8.8 L9.5 10.5 L8 13.5"/><path d="M13.2 8.8 L16.5 11 L19.2 10.3"/><path d="M11.5 14 L14.6 17 L14 21"/><path d="M11.5 14 L8.5 17.5 L5.5 19.5"/></svg>`;
 const GRENADE_SVG = `
   <svg class="action-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
     <ellipse cx="12" cy="14" rx="5.5" ry="6.5" />
@@ -189,7 +191,7 @@ function formatTimer(seconds) {
  * @param {(paused: boolean) => void} [callbacks.onPauseChange]
  * @param {(dx: number, dy: number) => void} [callbacks.onLookDelta]
  * @param {(active: boolean) => void} [callbacks.onFireLookState]
- * @param {() => void} [callbacks.onRespawnBots]
+ * @param {() => void} [callbacks.onToggleView]
  * @param {() => void} [callbacks.onPlayAgain]
  * @param {() => void} [callbacks.onBackToMenu]
  * @param {() => void} [callbacks.onLeaveMatch]
@@ -216,7 +218,7 @@ export function createHud(
     onLookDelta,
     onFireLookState,
     onToggleSprint,
-    onRespawnBots,
+    onToggleView,
     onPlayAgain,
     onBackToMenu,
     onLeaveMatch,
@@ -240,7 +242,7 @@ export function createHud(
   leftFireBtn.className = 'left-fire-btn';
   leftFireBtn.setAttribute('aria-label', 'Left fire button');
   leftFireBtn.title = 'Fire (Scoped)';
-  leftFireBtn.textContent = 'FIRE';
+  leftFireBtn.innerHTML = BULLET_SVG;
   bottomLeft.appendChild(leftFireBtn);
 
   const sprintBtn = document.createElement('button');
@@ -248,7 +250,7 @@ export function createHud(
   sprintBtn.className = 'sprint-btn';
   sprintBtn.setAttribute('aria-label', 'Toggle run');
   sprintBtn.title = 'Run [Shift]';
-  sprintBtn.innerHTML = '<span class="sprint-icon">»</span><span class="sprint-label">RUN</span>';
+  sprintBtn.innerHTML = `<span class="sprint-icon">${RUN_SVG}</span>`;
   bottomLeft.appendChild(sprintBtn);
 
   const bottomCenter = document.createElement('div');
@@ -361,18 +363,21 @@ export function createHud(
   gearBtn.setAttribute('title', 'Settings');
   gearBtn.innerHTML = GEAR_SVG;
 
+  const viewBtn = document.createElement('button');
+  viewBtn.type = 'button';
+  viewBtn.className = 'top-right-icon-btn view-btn';
+  viewBtn.setAttribute('aria-label', 'Switch first / third person view');
+  viewBtn.setAttribute('title', 'Camera view 1P / 3P [T]');
+  viewBtn.textContent = '3P';
+
   const killFeedEl = document.createElement('div');
   killFeedEl.className = 'kill-feed';
   killFeedEl.setAttribute('aria-live', 'polite');
 
-  topRightStack.append(fsBtn, pauseBtn, gearBtn, killFeedEl);
+  topRightStack.append(viewBtn, fsBtn, pauseBtn, gearBtn, killFeedEl);
   topRight.append(minimapSlot, topRightStack);
 
   // Bottom-center: Temporary controls hint + Airborne telemetry bar + Context Pickup + Grounded HP/Weapon bar
-  const hintEl = document.createElement('div');
-  hintEl.className = 'controls-hint';
-  hintEl.textContent = 'Joystick / WASD to Steer \u00B7 Space to Jump / Deploy';
-
   const dropTelemetryBar = document.createElement('div');
   dropTelemetryBar.className = 'drop-telemetry-bar is-visible';
   dropTelemetryBar.innerHTML = `
@@ -468,7 +473,7 @@ export function createHud(
   const hpTrailEl = /** @type {HTMLElement} */ (statusBar.querySelector('.hp-meter-trail'));
   const hpFillEl = /** @type {HTMLElement} */ (statusBar.querySelector('.hp-meter-fill'));
 
-  bottomCenter.append(hintEl, dropTelemetryBar, pickupBtn, statusBar);
+  bottomCenter.append(dropTelemetryBar, pickupBtn, statusBar);
 
   // Bottom-right: Glossy JUMP / DEPLOY buttons (airborne) & 3x2 action cluster (grounded)
   const dropActionWrap = document.createElement('div');
@@ -580,7 +585,7 @@ export function createHud(
   fireBtn.type = 'button';
   fireBtn.className = 'fire-btn';
   fireBtn.setAttribute('aria-label', 'Hold to fire');
-  fireBtn.textContent = 'FIRE';
+  fireBtn.innerHTML = BULLET_SVG;
 
   actionCluster.append(
     scopeControlWrap,
@@ -630,6 +635,44 @@ export function createHud(
           step="0.05"
           value="1.0"
           aria-label="Look Sensitivity"
+        />
+      </div>
+
+      <div class="setting-row setting-slider-row">
+        <div class="setting-slider-head">
+          <div class="setting-label-group">
+            <span class="setting-label">2x Scope Sensitivity</span>
+            <span class="setting-sub">Aim speed while zoomed in with 2x</span>
+          </div>
+          <span class="setting-value-badge js-sens2x-value">1.0x</span>
+        </div>
+        <input
+          type="range"
+          class="setting-range js-range-sens2x"
+          min="0.3"
+          max="2"
+          step="0.05"
+          value="1.0"
+          aria-label="2x Scope Sensitivity"
+        />
+      </div>
+
+      <div class="setting-row setting-slider-row">
+        <div class="setting-slider-head">
+          <div class="setting-label-group">
+            <span class="setting-label">4x Scope Sensitivity</span>
+            <span class="setting-sub">Aim speed while zoomed in with 4x</span>
+          </div>
+          <span class="setting-value-badge js-sens4x-value">1.0x</span>
+        </div>
+        <input
+          type="range"
+          class="setting-range js-range-sens4x"
+          min="0.3"
+          max="2"
+          step="0.05"
+          value="1.0"
+          aria-label="4x Scope Sensitivity"
         />
       </div>
 
@@ -804,7 +847,6 @@ export function createHud(
       </div>
 
       <div class="modal-actions-row">
-        <button type="button" class="modal-btn modal-btn-secondary js-respawn-bots">Respawn Bots</button>
         <button type="button" class="modal-btn modal-btn-primary js-resume-game">Resume</button>
       </div>
     </div>
@@ -822,6 +864,10 @@ export function createHud(
   const sensValueEl = /** @type {HTMLElement} */ (
     settingsOverlay.querySelector('.js-sens-value')
   );
+  const sens2xSlider = /** @type {HTMLInputElement} */ (settingsOverlay.querySelector('.js-range-sens2x'));
+  const sens2xValueEl = /** @type {HTMLElement} */ (settingsOverlay.querySelector('.js-sens2x-value'));
+  const sens4xSlider = /** @type {HTMLInputElement} */ (settingsOverlay.querySelector('.js-range-sens4x'));
+  const sens4xValueEl = /** @type {HTMLElement} */ (settingsOverlay.querySelector('.js-sens4x-value'));
   const invertYSwitch = /** @type {HTMLButtonElement} */ (
     settingsOverlay.querySelector('.js-toggle-inverty')
   );
@@ -870,9 +916,6 @@ export function createHud(
   const soundQButtons = Array.from(settingsOverlay.querySelectorAll('.soundq-btn'));
   const diffButtons = Array.from(settingsOverlay.querySelectorAll('.diff-btn[data-diff]'));
   const graphicsButtons = Array.from(settingsOverlay.querySelectorAll('.graphics-btn'));
-  const respawnBotsBtn = /** @type {HTMLButtonElement} */ (
-    settingsOverlay.querySelector('.js-respawn-bots')
-  );
   const resumeBtn = /** @type {HTMLButtonElement} */ (
     settingsOverlay.querySelector('.js-resume-game')
   );
@@ -1105,7 +1148,6 @@ export function createHud(
       pauseOverlay.classList.remove('is-open');
     }
     settingsOverlay.classList.toggle('is-open', open);
-    respawnBotsBtn.style.display = inMenuMode ? 'none' : '';
     resumeBtn.textContent = inMenuMode ? 'Done' : 'Resume';
     syncCrosshairVisibility();
     notifyPauseState();
@@ -1228,6 +1270,16 @@ export function createHud(
       onSettingChange?.('lookSensitivity', numeric);
     }
   };
+  const onScopeSensInput = (key, slider, valueEl) => (e) => {
+    e.stopPropagation();
+    const numeric = Number(slider.value);
+    if (Number.isFinite(numeric)) {
+      valueEl.textContent = `${numeric.toFixed(2).replace(/\.00$/, '.0')}x`;
+      onSettingChange?.(key, numeric);
+    }
+  };
+  const onSens2xInput = onScopeSensInput('scope2xSensitivity', sens2xSlider, sens2xValueEl);
+  const onSens4xInput = onScopeSensInput('scope4xSensitivity', sens4xSlider, sens4xValueEl);
   const onInvertYSwitch = (e) => {
     e.stopPropagation();
     const next = !currentSettings.invertY;
@@ -1309,12 +1361,6 @@ export function createHud(
       onSettingChange?.('soundQuality', level);
     }
   };
-  const onRespawnClick = (e) => {
-    e.stopPropagation();
-    gameEvents.emit(GAME_EVENTS.UI_TAP);
-    onRespawnBots?.();
-    setSettingsOpen(false, true);
-  };
   const onDiffClick = (e) => {
     e.stopPropagation();
     const btn = /** @type {HTMLElement} */ (e.currentTarget);
@@ -1353,6 +1399,8 @@ export function createHud(
   resumeBtn.addEventListener('click', onSettingsClose);
   autoAimSwitch.addEventListener('click', onAutoAimSwitch);
   sensSlider.addEventListener('input', onSensInput);
+  sens2xSlider.addEventListener('input', onSens2xInput);
+  sens4xSlider.addEventListener('input', onSens4xInput);
   invertYSwitch.addEventListener('click', onInvertYSwitch);
   autoReCenterSwitch.addEventListener('click', onAutoReCenterSwitch);
   muteSwitch.addEventListener('click', onMuteSwitch);
@@ -1366,7 +1414,6 @@ export function createHud(
   for (const btn of soundQButtons) {
     btn.addEventListener('click', onSoundQClick);
   }
-  respawnBotsBtn.addEventListener('click', onRespawnClick);
   for (const btn of diffButtons) {
     btn.addEventListener('click', onDiffClick);
   }
@@ -1722,6 +1769,12 @@ export function createHud(
     onToggleSprint?.();
   };
   sprintBtn.addEventListener('pointerdown', onSprintDown);
+  const onViewDown = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    onToggleView?.();
+  };
+  viewBtn.addEventListener('pointerdown', onViewDown);
   aimToggleBtn.addEventListener('pointerdown', onAimToggleDown);
   reloadBtn.addEventListener('pointerdown', onReloadDown);
   medkitBtn.addEventListener('pointerdown', onMedkitDown);
@@ -1738,13 +1791,6 @@ export function createHud(
   const preventContextMenu = (e) => e.preventDefault();
   window.addEventListener('contextmenu', preventContextMenu);
 
-  // Fade out temporary movement hint after 3s
-  const hintFadeTimer = window.setTimeout(() => {
-    hintEl.classList.add('is-hidden');
-  }, 3000);
-  const hintRemoveTimer = window.setTimeout(() => {
-    hintEl.remove();
-  }, 3500);
 
   /** @type {Set<number>} */
   const killFeedTimers = new Set();
@@ -1977,6 +2023,14 @@ export function createHud(
           : 1.0;
       sensSlider.value = String(sens);
       sensValueEl.textContent = `${sens.toFixed(2).replace(/\.00$/, '.0')}x`;
+      const s2 = Number.isFinite(settings.scope2xSensitivity) ? settings.scope2xSensitivity : 1.0;
+      const s4 = Number.isFinite(settings.scope4xSensitivity) ? settings.scope4xSensitivity : 1.0;
+      viewBtn.textContent = settings.firstPerson ? '1P' : '3P';
+      viewBtn.classList.toggle('is-on', Boolean(settings.firstPerson));
+      sens2xSlider.value = String(s2);
+      sens2xValueEl.textContent = `${s2.toFixed(2).replace(/\.00$/, '.0')}x`;
+      sens4xSlider.value = String(s4);
+      sens4xValueEl.textContent = `${s4.toFixed(2).replace(/\.00$/, '.0')}x`;
 
       invertYSwitch.classList.toggle('is-on', Boolean(settings.invertY));
       invertYSwitch.setAttribute('aria-checked', String(Boolean(settings.invertY)));
@@ -2449,6 +2503,12 @@ export function createHud(
 
       const isDead = Boolean(state.isDead);
       sprintBtn.classList.toggle('is-active', !isDead && Boolean(state.sprintActive));
+      const xhStr = Math.min(1, Math.max(0, state.crosshairSpread || 0)).toFixed(2);
+      if (crosshairEl._xh !== xhStr) {
+        crosshairEl._xh = xhStr;
+        crosshairEl.style.setProperty('--xh', xhStr);
+      }
+      crosshairEl.classList.toggle('is-enemy', !isDead && Boolean(state.crosshairOnEnemy));
       sprintBtn.style.display = !isDead && state.dropState === 'grounded' ? '' : 'none';
       const flashActive = !isDead && Boolean(state.flashSpeedActive);
       const flashRem = flashActive ? Math.max(0, state.flashSpeedRemaining || 0) : 0;
@@ -2582,8 +2642,6 @@ export function createHud(
     },
 
     dispose() {
-      window.clearTimeout(hintFadeTimer);
-      window.clearTimeout(hintRemoveTimer);
       window.clearTimeout(toastTimer);
       window.clearTimeout(hitFlashTimer);
       window.clearTimeout(armorHitTimer);
@@ -2613,6 +2671,8 @@ export function createHud(
       resumeBtn.removeEventListener('click', onSettingsClose);
       autoAimSwitch.removeEventListener('click', onAutoAimSwitch);
       sensSlider.removeEventListener('input', onSensInput);
+      sens2xSlider.removeEventListener('input', onSens2xInput);
+      sens4xSlider.removeEventListener('input', onSens4xInput);
       invertYSwitch.removeEventListener('click', onInvertYSwitch);
       autoReCenterSwitch.removeEventListener('click', onAutoReCenterSwitch);
       muteSwitch.removeEventListener('click', onMuteSwitch);
@@ -2626,7 +2686,6 @@ export function createHud(
       for (const btn of soundQButtons) {
         btn.removeEventListener('click', onSoundQClick);
       }
-      respawnBotsBtn.removeEventListener('click', onRespawnClick);
       for (const btn of diffButtons) {
         btn.removeEventListener('click', onDiffClick);
       }

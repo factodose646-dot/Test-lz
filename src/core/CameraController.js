@@ -9,6 +9,8 @@ const MIN_TERRAIN_CLEARANCE = 1.4;
 const AUTO_RECENTER_DELAY = 3.0;
 const BASE_YAW_RAD_PER_PX = 0.0052;
 const MAX_DRAG_STEP_PX = 420;
+// First-person (1P) hip view: camera sits at eye height with a wider FOV than scopes
+const FPP_VIEW = { fov: 74, distance: 0, eyeHeight: 2.12, shoulderOffset: 0, forwardLead: 24 };
 const BASE_PITCH_DEG_PER_PX = 0.17; // vertical look: degrees per dragged pixel
 const MIN_USER_PITCH_DEG = -16;
 const MAX_USER_PITCH_DEG = 26;
@@ -122,8 +124,10 @@ export class CameraController {
     this.behindTargetYaw = Math.PI;
     this.behindTargetPitchDeg = initial.defaultPitchDeg;
     this.userPitchDeg = 0; // player's vertical look offset (drag up = look up)
+    this.firstPerson = false; // 1P / 3P camera preference
     this._landingBlendTimer = 0;
     this.lookSensitivity = 1.0;
+    this.scopeSensMul = { '2x': 1.0, '4x': 1.0 }; // per-scope sensitivity sliders (Free Fire style)
     this.invertY = false;
     this.autoReCenter = false;
     this._viewportLookActive = false;
@@ -218,6 +222,15 @@ export class CameraController {
     if (typeof settings.lookSensitivity === 'number' && Number.isFinite(settings.lookSensitivity)) {
       this.lookSensitivity = clamp(settings.lookSensitivity, 0.3, 2.5);
     }
+    if (typeof settings.scope2xSensitivity === 'number' && Number.isFinite(settings.scope2xSensitivity)) {
+      this.scopeSensMul['2x'] = clamp(settings.scope2xSensitivity, 0.3, 2.0);
+    }
+    if (typeof settings.scope4xSensitivity === 'number' && Number.isFinite(settings.scope4xSensitivity)) {
+      this.scopeSensMul['4x'] = clamp(settings.scope4xSensitivity, 0.3, 2.0);
+    }
+    if (typeof settings.firstPerson === 'boolean') {
+      this.firstPerson = settings.firstPerson;
+    }
     if (typeof settings.invertY === 'boolean') {
       this.invertY = settings.invertY;
     }
@@ -258,7 +271,8 @@ export class CameraController {
    * @param {number} [_dyPx=0]
    */
   applyLookDelta(dxPx, dyPx = 0) {
-    const sens = this.lookSensitivity * this.scopeSensScale;
+    const scopeMul = this.activeScopeId ? this.scopeSensMul[this.activeScopeId] || 1 : 1;
+    const sens = this.lookSensitivity * this.scopeSensScale * scopeMul;
 
     if (Number.isFinite(dxPx) && dxPx !== 0) {
       const clampedDx = clamp(dxPx, -MAX_DRAG_STEP_PX, MAX_DRAG_STEP_PX);
@@ -513,26 +527,28 @@ export class CameraController {
 
     const isAirborne = this.dropState !== 'grounded';
     const scopeDef = !isAirborne && this.activeScopeId ? SCOPES[this.activeScopeId] || null : null;
-    const targetPitchDeg = scopeDef ? 0.5 : spec.defaultPitchDeg;
+    const fpDef = !isAirborne && !scopeDef && this.firstPerson ? FPP_VIEW : null;
+    const viewDef = scopeDef || fpDef;
+    const targetPitchDeg = viewDef ? 0.5 : spec.defaultPitchDeg;
     this.behindTargetPitchDeg = targetPitchDeg;
     const isLandingBlending = this._landingBlendTimer > 0;
-    const lookRate = isLandingBlending ? 6.5 : isAirborne ? 15.0 : scopeDef ? 26.0 : 22.0;
-    const targetFov = scopeDef ? scopeDef.fov : spec.fov;
-    const targetDistance = scopeDef ? scopeDef.distance : spec.distance;
-    const targetLookHeight = scopeDef ? scopeDef.eyeHeight : spec.lookHeight;
-    const targetShoulder = scopeDef ? scopeDef.shoulderOffset : spec.shoulderOffset;
-    const targetForwardLead = scopeDef ? scopeDef.forwardLead : spec.forwardLead;
-    const targetScopeBlend = scopeDef ? 1.0 : 0.0;
+    const lookRate = isLandingBlending ? 6.5 : isAirborne ? 15.0 : viewDef ? 26.0 : 22.0;
+    const targetFov = viewDef ? viewDef.fov : spec.fov;
+    const targetDistance = viewDef ? viewDef.distance : spec.distance;
+    const targetLookHeight = viewDef ? viewDef.eyeHeight : spec.lookHeight;
+    const targetShoulder = viewDef ? viewDef.shoulderOffset : spec.shoulderOffset;
+    const targetForwardLead = viewDef ? viewDef.forwardLead : spec.forwardLead;
+    const targetScopeBlend = viewDef ? 1.0 : 0.0;
     const shapeRate = isLandingBlending
       ? 6.5
-      : scopeDef || this.scopeBlend > 0.01 || Math.abs(this.curFov - spec.fov) > 0.5
+      : viewDef || this.scopeBlend > 0.01 || Math.abs(this.curFov - spec.fov) > 0.5
         ? 12.5
         : transitionRate;
 
     this.scopeBlend = isAirborne
       ? 0
       : safeDamp(this.scopeBlend, targetScopeBlend, shapeRate, safeDt, targetScopeBlend);
-    if (this.scopeBlend < 0.002 && !scopeDef) {
+    if (this.scopeBlend < 0.002 && !viewDef) {
       this.scopeBlend = 0;
     }
 
