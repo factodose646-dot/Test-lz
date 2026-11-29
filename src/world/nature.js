@@ -1421,8 +1421,11 @@ export function createNature(scene, collision, profile = null) {
     maxHeight: 0.85,
     cacheKey: 'lz-bush-pbr',
   });
-  const bushLowMat = new THREE.MeshLambertMaterial({
+  // Low tier: unlit (baked vertex colours/AO). The previous Lambert version rendered the double-sided
+  // bush cards pitch black on phones; unlit also saves the lighting cost on weak GPUs.
+  const bushLowMat = new THREE.MeshBasicMaterial({
     map: foliageTex,
+    color: 0xe2e6dc,
     alphaTest: 0.38,
     side: THREE.DoubleSide,
     vertexColors: true,

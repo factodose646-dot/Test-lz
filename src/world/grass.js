@@ -267,7 +267,9 @@ export function createTallGrass(scene, collision, profile = null) {
   });
   attachGrassShader(pbrGrassMat, grassUniforms, { isPbr: true });
 
-  const lowGrassMat = new THREE.MeshLambertMaterial({
+  // Unlit on Low: root->tip gradient is baked into vertex colours (Lambert rendered these tufts black on phones).
+  const lowGrassMat = new THREE.MeshBasicMaterial({
+    color: 0xe6eadc,
     vertexColors: true,
     side: THREE.DoubleSide,
   });

@@ -59,7 +59,7 @@ export function createLootManager(scene, collision, mapConfig = null) {
   disposables.push(ringMat, beaconMat);
 
   // Procedural 3D geometries: beveled torus ground ring + tapered volumetric energy beacon collar
-  const ringGeo = new THREE.TorusGeometry(0.52, 0.036, 6, 20);
+  const ringGeo = new THREE.TorusGeometry(0.52, 0.036, 4, 18);
   ringGeo.rotateX(Math.PI / 2);
 
   const beaconRaw = new THREE.CylinderGeometry(0.4, 0.54, 0.4, 16, 1, true);
@@ -168,6 +168,17 @@ export function createLootManager(scene, collision, mapConfig = null) {
   /** @type {Array<{ active: boolean, kind: string, subType: string, x: number, y: number, z: number, ammo: number, amount: number, rarityHex: number, rarityCss: string, label: string, phase: number, meshKey: string, instIdx: number, ringIdx: number, visibleLastFrame: boolean }>} */
   const items = [];
 
+  // These meshes are never frustum-culled and hidden slots are zero-scaled, so without a draw count
+  // every pooled instance (216 rings/beacons + 28 per weapon type) was still sent to the GPU every frame
+  // (~140k wasted triangles). Only the slots that actually exist are drawn.
+  const syncDrawCounts = () => {
+    ringMesh.count = items.length;
+    glowMesh.count = items.length;
+    for (const key of Object.keys(meshPools)) {
+      meshPools[key].mesh.count = meshPools[key].used;
+    }
+  };
+
   const allocateSlot = (kind, subType, x, z, extra = {}) => {
     const meshKey = kind === 'weapon' ? subType : kind;
     const pool = meshPools[meshKey];
@@ -206,6 +217,7 @@ export function createLootManager(scene, collision, mapConfig = null) {
         visibleLastFrame: false,
       };
       items.push(slot);
+      syncDrawCounts();
     }
 
     let rarityHex = RARITY_COLORS.common.hex;
@@ -433,6 +445,8 @@ export function createLootManager(scene, collision, mapConfig = null) {
       });
     }
   }
+
+  syncDrawCounts();
 
   let cullDistSq = 56 * 56;
   let animInterval = 0;

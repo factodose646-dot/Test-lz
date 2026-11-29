@@ -72,6 +72,10 @@ export function createRenderer(container, onResize, { antialias = true } = {}) {
   // and when the bottleneck is geometry (not pixels) lowering resolution further does not buy FPS anyway.
   const ADAPT_MIN_SCALE = 0.75;
   const ADAPT_STEP = 0.125;
+  // Phones are happy at ~30 FPS: only shrink the picture when it really struggles (<28) and
+  // only try to restore when there is clear headroom, instead of chasing 60 FPS and blurring everything.
+  const lowFpsLimit = isMobileDevice ? 28 : 40;
+  const highFpsLimit = isMobileDevice ? 50 : 57;
   let adaptiveScale = 1;
   let lowFpsStreak = 0;
   let highFpsStreak = 0;
@@ -208,7 +212,7 @@ export function createRenderer(container, onResize, { antialias = true } = {}) {
       sampleIndex += 1;
 
       // Drop quickly (each step reallocates the drawing buffer, so use larger steps).
-      if (fps < 40) {
+      if (fps < lowFpsLimit) {
         lowFpsStreak += 1;
         highFpsStreak = 0;
         if (lowFpsStreak >= 2 && adaptiveScale > ADAPT_MIN_SCALE) {
@@ -221,7 +225,7 @@ export function createRenderer(container, onResize, { antialias = true } = {}) {
           lastDownStep = sampleIndex;
           syncSize();
         }
-      } else if (fps >= 57) {
+      } else if (fps >= highFpsLimit) {
         highFpsStreak += 1;
         lowFpsStreak = 0;
         // Only restore after a long healthy streak, and never above the proven ceiling.
