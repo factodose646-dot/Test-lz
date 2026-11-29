@@ -99,6 +99,7 @@ function buildSandbagSmoothGeometry() {
 function buildInstancedCluster(scene, geo, mat, transforms, castShadow, receiveShadow) {
   if (transforms.length === 0) return null;
   const inst = new THREE.InstancedMesh(geo, mat, transforms.length);
+  inst.userData.perfGroup = 'props';
   inst.castShadow = castShadow;
   inst.receiveShadow = receiveShadow;
 

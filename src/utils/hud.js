@@ -272,7 +272,11 @@ export function createHud(
   matchTimeEl.className = 'match-time-badge';
   matchTimeEl.textContent = 'Match 00:00';
 
-  topLeft.append(fpsEl, zoneHudEl, matchTimeEl);
+  const perfDetailEl = document.createElement('div');
+  perfDetailEl.className = 'fps-badge perf-detail-badge';
+  perfDetailEl.style.display = 'none';
+  let lastPerfDetail = '';
+  topLeft.append(fpsEl, perfDetailEl, zoneHudEl, matchTimeEl);
 
   // Top-center: Alive counter + Kills counter + Flight Banner + Zone Warning
   const matchInfoBar = document.createElement('div');
@@ -2284,6 +2288,17 @@ export function createHud(
       hudIsDead = false;
       hudIsScoped = false;
       syncCrosshairVisibility();
+    },
+
+    /**
+     * Second diagnostics line under the FPS badge (triangle breakdown by group).
+     * @param {string} text Empty string hides the line.
+     */
+    setPerfDetail(text) {
+      if (text === lastPerfDetail) return;
+      lastPerfDetail = text;
+      perfDetailEl.textContent = text;
+      perfDetailEl.style.display = text ? '' : 'none';
     },
 
     setFps(fps, extra = '') {

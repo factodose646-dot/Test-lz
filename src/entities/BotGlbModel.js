@@ -8,6 +8,8 @@ import { registerExternalTexture } from '../utils/TextureFactory.js';
 import { buildColoredPart, mergeAndClean } from '../world/geometryUtils.js';
 
 export const BOT_GLB_URL = encodeURI('models/Military_Male_01.glb');
+// Optional decimated copy (see tools/optimize-bot-glb.md). Used when present, otherwise the full model loads.
+export const BOT_GLB_LITE_URL = encodeURI('models/Military_Male_01_lite.glb');
 const MEASURED_MODEL_HEIGHT = 1.8441;
 const MEASURED_MIN_Y = -0.0034;
 const TARGET_MODEL_HEIGHT = 1.95;
@@ -240,8 +242,8 @@ export function preloadBotModel(onProgress) {
     loader.setMeshoptDecoder(MeshoptDecoder);
 
     return new Promise((resolve) => {
-      loader.load(
-        BOT_GLB_URL,
+      const loadFrom = (url) => loader.load(
+        url,
         (gltf) => {
           try {
             const templateScene = gltf.scene;
@@ -448,10 +450,15 @@ export function preloadBotModel(onProgress) {
           }
         },
         (err) => {
+          if (url !== BOT_GLB_URL) {
+            loadFrom(BOT_GLB_URL);
+            return;
+          }
           console.warn('[BotGlbModel] Failed to load Military_Male_01.glb; falling back to procedural bots.', err);
           resolve(null);
         }
       );
+      loadFrom(BOT_GLB_LITE_URL);
     });
   })();
 
@@ -904,7 +911,9 @@ export function createBotGlbModel(options = {}, sharedAssets) {
     },
 
     setLod(level) {
-      const next = level === 'far' ? 'far' : level === 'mid' ? 'mid' : 'near';
+      // The GLB body is ~15k skinned triangles and its old "mid" LOD only dropped the knife (~660 tris),
+      // so everything beyond the near radius now uses the ~360-tri proxy instead of the full mesh.
+      const next = level === 'near' ? 'near' : 'far';
       if (next === requestedLod) return;
       requestedLod = next;
       syncLodAndVisibility();

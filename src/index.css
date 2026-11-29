@@ -3430,3 +3430,12 @@ body {
 .deploy-btn {
   border-color: rgba(125, 211, 252, 0.95);
 }
+
+/* Diagnostics: triangle breakdown line under the FPS badge */
+.perf-detail-badge {
+  max-width: min(60vw, 420px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: clamp(9px, calc(min(1vw, 1vh) * 1.7), 11px);
+  color: rgba(253, 224, 71, 0.95);
+}

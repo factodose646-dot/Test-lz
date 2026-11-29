@@ -599,6 +599,7 @@ export function createTerrain(options = {}) {
       const lowGeo = buildTerrainChunkGeometry(minX, minZ, chunkSize, lowSegs, vertexSampler);
 
       const mesh = new THREE.Mesh(highGeo, pbrMaterial);
+      mesh.userData.perfGroup = 'terrain';
       mesh.receiveShadow = true;
       mesh.castShadow = false;
       group.add(mesh);

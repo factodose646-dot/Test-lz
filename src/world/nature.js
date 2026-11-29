@@ -757,6 +757,9 @@ function createLodTreeChunks(
     const trunkInst = new THREE.InstancedMesh(trunkGeo, trunkPbrMat, list.length);
     const canopyInst = new THREE.InstancedMesh(canopyGeo, canopyPbrMat, list.length);
     const farInst = new THREE.InstancedMesh(lowGeo, farPbrMat, list.length);
+    trunkInst.userData.perfGroup = 'trees';
+    canopyInst.userData.perfGroup = 'trees';
+    farInst.userData.perfGroup = 'trees';
     canopyInst.customDepthMaterial = depthMat;
     farInst.customDepthMaterial = farDepthMat;
     farInst.visible = false;
@@ -855,6 +858,8 @@ function createLodPairChunks(
 
     const nearInst = new THREE.InstancedMesh(nearGeo, nearPbrMat, list.length);
     const farInst = new THREE.InstancedMesh(farGeo, farPbrMat, list.length);
+    nearInst.userData.perfGroup = 'rocks';
+    farInst.userData.perfGroup = 'rocks';
     nearInst.castShadow = castShadow;
     nearInst.receiveShadow = receiveShadow;
     farInst.castShadow = castShadow;

@@ -22,6 +22,7 @@ import { createMinimap } from './utils/minimap.js';
 import { gameEvents, GAME_EVENTS } from './core/EventBus.js';
 import { AudioManager } from './audio/AudioManager.js';
 import { audioSynthBridge } from './audio/SynthBridge.js';
+import { describePerfBreakdown } from './utils/perfBreakdown.js';
 
 /**
  * Last Zone — Phase 8 Entry Point
@@ -82,6 +83,7 @@ function init() {
   let matchElapsedTime = 0;
   let appliedSettingsGraphics = settingsManager.get().graphics;
   let minimapFrameCounter = 0;
+  let perfDetailTick = 0;
 
   const moveInput = { x: 0, z: 0 };
 
@@ -1029,7 +1031,11 @@ function init() {
     },
     onFps(fps) {
       const stats = rendererCtx.getRenderStats();
-      hud.setFps(fps, `${rendererCtx.renderer.info.render.calls} dc · ${Math.round(stats.triangles / 1000)}k tri · ${settingsManager.get().graphics}`);
+      hud.setFps(fps, `${rendererCtx.renderer.info.render.calls} dc · ${Math.round(stats.triangles / 1000)}k tri · ${settingsManager.get().graphics} · x${rendererCtx.getEffectiveScale().toFixed(2)}`);
+      perfDetailTick += 1;
+      if (perfDetailTick % 4 === 0 && sceneManager && !mainMenu?.isVisible()) {
+        hud.setPerfDetail(describePerfBreakdown(sceneManager.scene, cameraController.camera, stats));
+      }
       if (
         !mainMenu?.isVisible() &&
         sceneManager &&

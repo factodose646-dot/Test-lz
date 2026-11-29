@@ -2,6 +2,9 @@ import { detectDefaultGraphicsPreset } from '../data/graphicsConfig.js';
 import { clamp } from '../utils/math.js';
 
 const STORAGE_KEY = 'last_zone_settings_v1';
+// Bump when graphics presets are retuned: a saved preset from an older tuning is only kept on
+// devices that are not auto-detected as low-end, so weak phones get re-detected once.
+const GFX_TUNE_VERSION = 2;
 const MIN_LOOK_SENSITIVITY = 0.3;
 const MAX_LOOK_SENSITIVITY = 2.5;
 const MIN_SCOPE_SENSITIVITY = 0.3;
@@ -15,6 +18,7 @@ function createDefaultSettings() {
     debugTestHit: false,
     difficulty: 'normal',
     graphics: autoPreset,
+    gfxTune: GFX_TUNE_VERSION,
     lookSensitivity: 1.0,
     scope2xSensitivity: 1.0,
     scope4xSensitivity: 1.0,
@@ -68,8 +72,11 @@ export class SettingsManager {
         parsed.graphics === 'medium' ||
         parsed.graphics === 'high'
       ) {
-        this.state.graphics = parsed.graphics;
-        this._hasStoredGraphics = true;
+        const tuned = parsed.gfxTune === GFX_TUNE_VERSION;
+        if (tuned || detectDefaultGraphicsPreset() !== 'low' || parsed.graphics === 'low') {
+          this.state.graphics = parsed.graphics;
+          this._hasStoredGraphics = true;
+        }
       }
       if (typeof parsed.lookSensitivity === 'number' && Number.isFinite(parsed.lookSensitivity)) {
         this.state.lookSensitivity = clamp(

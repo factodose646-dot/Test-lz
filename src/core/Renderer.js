@@ -68,7 +68,10 @@ export function createRenderer(container, onResize, { antialias = true } = {}) {
 
   // Adaptive resolution: scales the pixel ratio down when FPS stays low during gameplay
   // and slowly restores it when FPS is healthy again.
-  const ADAPT_MIN_SCALE = 0.6;
+  // Floor keeps the picture from turning to mush: below ~0.75 the 3D view looks visibly blurry on phones,
+  // and when the bottleneck is geometry (not pixels) lowering resolution further does not buy FPS anyway.
+  const ADAPT_MIN_SCALE = 0.75;
+  const ADAPT_STEP = 0.125;
   let adaptiveScale = 1;
   let lowFpsStreak = 0;
   let highFpsStreak = 0;
@@ -212,9 +215,9 @@ export function createRenderer(container, onResize, { antialias = true } = {}) {
           lowFpsStreak = 0;
           // If we just tried a higher scale and it failed, never go back above the lower value.
           if (sampleIndex - lastUpStep < 12) {
-            adaptiveCeiling = Math.max(ADAPT_MIN_SCALE, adaptiveScale - 0.15);
+            adaptiveCeiling = Math.max(ADAPT_MIN_SCALE, adaptiveScale - ADAPT_STEP);
           }
-          adaptiveScale = Math.max(ADAPT_MIN_SCALE, +(adaptiveScale - 0.15).toFixed(2));
+          adaptiveScale = Math.max(ADAPT_MIN_SCALE, +(adaptiveScale - ADAPT_STEP).toFixed(3));
           lastDownStep = sampleIndex;
           syncSize();
         }
@@ -228,7 +231,7 @@ export function createRenderer(container, onResize, { antialias = true } = {}) {
           sampleIndex - lastDownStep > 30
         ) {
           highFpsStreak = 0;
-          adaptiveScale = Math.min(adaptiveCeiling, +(adaptiveScale + 0.15).toFixed(2));
+          adaptiveScale = Math.min(adaptiveCeiling, +(adaptiveScale + ADAPT_STEP).toFixed(3));
           lastUpStep = sampleIndex;
           syncSize();
         }
@@ -236,6 +239,11 @@ export function createRenderer(container, onResize, { antialias = true } = {}) {
         lowFpsStreak = 0;
         highFpsStreak = 0;
       }
+    },
+
+    /** Current adaptive resolution multiplier (1 = full preset resolution). */
+    getEffectiveScale() {
+      return adaptiveScale;
     },
 
     /** Last frame draw-call / triangle counts for the on-screen perf readout. */

@@ -373,6 +373,7 @@ export function createTallGrass(scene, collision, profile = null) {
     }
 
     const inst = new THREE.InstancedMesh(smoothTuftGeo, pbrGrassMat, list.length);
+    inst.userData.perfGroup = 'grass';
     inst.castShadow = false;
     inst.receiveShadow = false;
 

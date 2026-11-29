@@ -207,6 +207,7 @@ export function createWaterPlane(options = {}) {
       if (minH > 0.75) continue;
 
       const mesh = new THREE.Mesh(highChunkGeo, coastalMaterial);
+      mesh.userData.perfGroup = 'water';
       mesh.position.set(centerX, waterLevel, centerZ);
       mesh.renderOrder = 1;
       mesh.frustumCulled = true;
